@@ -5,6 +5,7 @@ from typing import Any, Optional, Union, overload
 from keras.layers import Layer
 from keras.utils import serialize_keras_object
 
+from decomon.keras_utils import utils_to_dense
 from decomon.layers.inputs_outputs_specs import InputsOutputsSpec
 from decomon.perturbation_domain import PerturbationDomain
 from decomon.types import BackendTensor
@@ -229,7 +230,9 @@ def get_forward_oracle(
                     u_affine = perturbation_domain.get_upper_x(x)
                 else:
                     w_l, b_l, w_u, b_u = affine_bounds_i
+                    w_l = utils_to_dense(w_l)
                     l_affine = perturbation_domain.get_lower(x, w_l, b_l, missing_batchsize=from_linear_i)
+                    w_u = utils_to_dense(w_u)
                     u_affine = perturbation_domain.get_upper(x, w_u, b_u, missing_batchsize=from_linear_i)
                 constant_bounds.append([l_affine, u_affine])
             return constant_bounds
@@ -242,7 +245,9 @@ def get_forward_oracle(
                 if not isinstance(from_linear, bool):
                     raise ValueError("from_linear must be a boolean for a non-merging layer")
                 w_l, b_l, w_u, b_u = affine_bounds
+                w_l = utils_to_dense(w_l)
                 l_affine = perturbation_domain.get_lower(x, w_l, b_l, missing_batchsize=from_linear)
+                w_u = utils_to_dense(w_u)
                 u_affine = perturbation_domain.get_upper(x, w_u, b_u, missing_batchsize=from_linear)
             return [l_affine, u_affine]
 

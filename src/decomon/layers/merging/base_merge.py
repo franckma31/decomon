@@ -3,7 +3,7 @@ from typing import Any, Optional
 import keras
 import keras.ops as K
 
-from decomon.keras_utils import add_tensors, batch_multid_dot
+from decomon.keras_utils import add_tensors, batch_multid_dot, utils_to_dense, utils_to_sparse
 from decomon.layers.fuse import combine_affine_bounds
 from decomon.layers.layer import DecomonLayer
 from decomon.types import Tensor
@@ -247,6 +247,8 @@ class DecomonMerge(DecomonLayer):
                     return (w_l_out, b_l_out, w_u_out, b_u_out)
 
                 # reshape w
+                w_l_in_list = [utils_to_dense(w_l_i) for w_l_i in w_l_in_list]
+                w_u_in_list = [utils_to_dense(w_u_i) for w_u_i in w_u_in_list]
                 if is_from_diag:
                     w_l_in_list = [K.reshape(w_l_i, [-1] + list(self.model_input_shape)) for w_l_i in w_l_in_list]
                     w_u_in_list = [K.reshape(w_u_i, [-1] + list(self.model_input_shape)) for w_u_i in w_u_in_list]
@@ -265,6 +267,8 @@ class DecomonMerge(DecomonLayer):
                     w_u_out = self.layer(w_u_in_list)
                     b_l_out = self.layer(b_l_in_list)
                     b_u_out = self.layer(b_u_in_list)
+                    w_l_out = utils_to_sparse(w_l_out)
+                    w_u_out = utils_to_sparse(w_u_out)
                     return (w_l_out, b_l_out, w_u_out, b_u_out)
 
                 elif self.decreasing:
@@ -272,6 +276,8 @@ class DecomonMerge(DecomonLayer):
                     w_u_out = self.layer(w_u_in_list)
                     b_l_out = self.layer(b_l_in_list)
                     b_u_out = self.layer(b_u_in_list)
+                    w_l_out = utils_to_sparse(w_l_out)
+                    w_u_out = utils_to_sparse(w_u_out)
                     return (w_l_out, b_l_out, w_u_out, b_u_out)
 
                 else:

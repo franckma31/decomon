@@ -44,7 +44,7 @@ from pytest_cases import (
 )
 
 from decomon.constants import Slope
-from decomon.keras_utils import batch_multid_dot
+from decomon.keras_utils import batch_multid_dot, utils_to_dense
 from decomon.layers import (
     DecomonActivation,
     DecomonAveragePooling1D,
@@ -439,9 +439,8 @@ def test_decomon_unary_layer_specific_shapes(
         w, b = decomon_layer.get_affine_representation()
         diagonal = (False, w.shape == b.shape)
         missing_batchsize = (False, True)
-        keras_output_2 = (
-            batch_multid_dot(keras_layer_input, w, missing_batchsize=missing_batchsize, diagonal=diagonal) + b
-        )
+        keras_output_2 = batch_multid_dot(keras_layer_input, w, missing_batchsize=missing_batchsize, diagonal=diagonal)
+        keras_output_2 = utils_to_dense(keras_output_2) + b
         np.testing.assert_almost_equal(
             K.convert_to_numpy(keras_output),
             K.convert_to_numpy(keras_output_2),

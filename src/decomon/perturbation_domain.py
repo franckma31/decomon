@@ -5,7 +5,7 @@ from typing import Any, Union
 import numpy as np
 from keras import ops as K
 
-from decomon.keras_utils import batch_multid_dot
+from decomon.keras_utils import batch_multid_dot, utils_to_dense
 from decomon.types import Tensor
 
 
@@ -200,6 +200,7 @@ def get_upper_box(
 
     """
     z_value = K.cast(0.0, dtype=x_min.dtype)
+    w = utils_to_dense(w)
     w_pos = K.maximum(w, z_value)
     w_neg = K.minimum(w, z_value)
 
@@ -207,11 +208,12 @@ def get_upper_box(
     diagonal = (False, is_diag)
     missing_batchsize_dot = (False, missing_batchsize)
 
-    return (
+    upper = (
         batch_multid_dot(x_max, w_pos, diagonal=diagonal, missing_batchsize=missing_batchsize_dot)
         + batch_multid_dot(x_min, w_neg, diagonal=diagonal, missing_batchsize=missing_batchsize_dot)
-        + b
     )
+    upper = utils_to_dense(upper) + b
+    return upper
 
 
 def get_lower_box(

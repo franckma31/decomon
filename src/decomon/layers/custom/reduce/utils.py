@@ -2,6 +2,7 @@ import keras
 import keras.ops as K
 import numpy as np
 
+from decomon.keras_utils import utils_to_dense
 from decomon.types import Tensor
 
 
@@ -51,7 +52,8 @@ def get_affine_upper_bound_max_before_reduction(
     mask_shape[axis_] = n_dim
 
     mask = K.reshape(mask, tuple(mask_shape))  # (1, 1.., n_dim, 1.., n_dim)
-
+    lower = utils_to_dense(lower)
+    upper = utils_to_dense(upper)
     l_reshaped: Tensor = K.expand_dims(lower, -1)  # (batch, shape_prev, n_dim, shape_after, 1)
     u_reshaped: Tensor = K.expand_dims(upper, -1)  # (batch, shape_prev, n_dim, shape_after, 1)
 
@@ -164,11 +166,13 @@ def get_affine_lower_bound_max_before_reduction(
 
     """
     # compute a solution for lower bound
+    lower = utils_to_dense(lower)
     w_l_lower = max_prime(lower, axis=axis)  # (None, shape_before, axis, shape_after)
     b_l_lower = K.max(lower, axis=axis, keepdims=keepdims) - K.sum(
         w_l_lower * lower, axis, keepdims=keepdims
     )  # (None, shape_before, shape_after)
     # compute a solution for upper bound
+    upper = utils_to_dense(upper)
     w_l_upper = max_prime(upper, axis=axis)  # (None, shape_before, axis, shape_after)
     b_l_upper = K.max(upper, axis=axis, keepdims=keepdims) - K.sum(
         w_l_upper * upper, axis, keepdims=keepdims

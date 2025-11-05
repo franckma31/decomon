@@ -24,6 +24,7 @@ from decomon.keras_utils import (
     BACKEND_PYTORCH,
     BACKEND_TENSORFLOW,
     batch_multid_dot,
+    utils_to_dense,
 )
 from decomon.layers.inputs_outputs_specs import InputsOutputsSpec
 from decomon.perturbation_domain import BoxDomain
@@ -809,6 +810,8 @@ class Helpers:
 
     @staticmethod
     def assert_ordered(lower: BackendTensor, upper: BackendTensor, decimal: int = 5, err_msg: str = ""):
+        lower = utils_to_dense(lower)
+        upper = utils_to_dense(upper)
         lower_np = K.convert_to_numpy(lower)
         upper_np = K.convert_to_numpy(upper)
         np.testing.assert_almost_equal(
@@ -820,6 +823,8 @@ class Helpers:
 
     @staticmethod
     def assert_almost_equal(x: BackendTensor, y: BackendTensor, decimal: int = 5, err_msg: str = ""):
+        x = utils_to_dense(x)
+        y = utils_to_dense(y)
         np.testing.assert_almost_equal(
             K.convert_to_numpy(x),
             K.convert_to_numpy(y),
@@ -913,12 +918,10 @@ class Helpers:
                     w_l, b_l, w_u, b_u = affine_bounds_propagated
                     diagonal = (False, w_l.shape == b_l.shape)
                     missing_batchsize = (False, len(b_l.shape) < len(keras_output.shape))
-                    lower_affine = (
-                        batch_multid_dot(keras_input, w_l, diagonal=diagonal, missing_batchsize=missing_batchsize) + b_l
-                    )
-                    upper_affine = (
-                        batch_multid_dot(keras_input, w_u, diagonal=diagonal, missing_batchsize=missing_batchsize) + b_u
-                    )
+                    lower_affine = batch_multid_dot(keras_input, w_l, diagonal=diagonal, missing_batchsize=missing_batchsize)
+                    lower_affine = utils_to_dense(lower_affine) + b_l
+                    upper_affine = batch_multid_dot(keras_input, w_u, diagonal=diagonal, missing_batchsize=missing_batchsize)
+                    upper_affine = utils_to_dense(upper_affine) + b_u
                 Helpers.assert_ordered(lower_affine, keras_output, decimal=decimal, err_msg="lower_affine not ok")
                 Helpers.assert_ordered(keras_output, upper_affine, decimal=decimal, err_msg="upper_affine not ok")
 

@@ -4,6 +4,7 @@ from typing import Any, Optional, Union
 import keras
 import keras.ops as K
 import numpy as np
+from decomon.keras_utils import utils_to_dense, utils_to_sparse
 from jacobinet.layers.convert import get_backward
 from keras.layers import Layer, Wrapper
 from keras.utils import serialize_keras_object
@@ -477,6 +478,7 @@ class DecomonLayer(Wrapper):
         is_from_linear = self.inputs_outputs_spec.is_wo_batch_bounds(input_affine_bounds)
         is_from_diagonal = self.inputs_outputs_spec.is_diagonal_bounds(input_affine_bounds)
 
+        #print("layer bound densify", w_l_in.shape)
         if is_from_diagonal:
             w_out, b_out = self.get_affine_representation()
             layer_affine_bounds = [w_out, b_out] * 2
@@ -493,8 +495,6 @@ class DecomonLayer(Wrapper):
                 diagonal=diagonal,
             )
         else:
-            w_l_in = K.reshape(w_l_in, [-1] + layer_input_shape_wo_batchsize)
-            w_u_in = K.reshape(w_u_in, [-1] + layer_input_shape_wo_batchsize)
             if len(b_u_in.shape) == 0:
                 # b_u_in is a scalar value
                 b_u_in = K.zeros([1] + layer_input_shape_wo_batchsize, dtype=b_u_in.dtype) + b_u_in
@@ -509,6 +509,9 @@ class DecomonLayer(Wrapper):
                 bias = get_bias(layer)
             else:
                 bias = 0
+            w_l_in = utils_to_dense(w_l_in)
+            w_l_in = K.reshape(w_l_in, [-1] + layer_input_shape_wo_batchsize)
+            #w_u_in = K.reshape(w_u_in, [-1] + layer_input_shape_wo_batchsize)
 
             if is_from_linear:
                 # this means that b_u = b_l and w_l = w_u
@@ -519,29 +522,38 @@ class DecomonLayer(Wrapper):
                 if self.use_bias:
                     w_l_out = w_l_out - bias
                 w_l_out = K.reshape(w_l_out, list(self.model_input_shape) + layer_output_shape_wo_batchsize)
+                w_l_out = utils_to_sparse(w_l_out)
                 w_u_out = w_l_out
 
                 return (w_l_out, b_l_out, w_u_out, b_u_out)
             else:
+                w_u_in = utils_to_dense(w_u_in)
+                w_u_in = K.reshape(w_u_in, [-1] + layer_input_shape_wo_batchsize)
                 if self.increasing:
                     w_l_out = layer(w_l_in)
-                    w_u_out = layer(w_u_in)
                     if self.use_bias:
                         w_l_out = w_l_out - bias
-                        w_u_out = w_u_out - bias
                     w_l_out = K.reshape(w_l_out, [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize)
+                    w_l_out = utils_to_sparse(w_l_out)
+                    w_u_out = layer(w_u_in)
+                    if self.use_bias:
+                        w_u_out = w_u_out - bias
                     w_u_out = K.reshape(w_u_out, [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize)
+                    w_u_out = utils_to_sparse(w_u_out)
                     b_l_out = layer(b_l_in)
                     b_u_out = layer(b_u_in)
                     return (w_l_out, b_l_out, w_u_out, b_u_out)
                 elif self.decreasing:
                     w_l_out = layer(w_u_in)
-                    w_u_out = layer(w_l_in)
                     if self.use_bias:
                         w_l_out = w_l_out - bias
-                        w_u_out = w_u_out - bias
                     w_l_out = K.reshape(w_l_out, [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize)
+                    w_l_out = utils_to_sparse(w_l_out)
+                    w_u_out = layer(w_l_in)
+                    if self.use_bias:
+                        w_u_out = w_u_out - bias
                     w_u_out = K.reshape(w_u_out, [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize)
+                    w_u_out = utils_to_sparse(w_u_out)
                     b_l_out = layer(b_u_in)
                     b_u_out = layer(b_l_in)
                     return (w_l_out, b_l_out, w_u_out, b_u_out)
@@ -550,10 +562,12 @@ class DecomonLayer(Wrapper):
                         layer_pos(w_l_in) + layer_neg(w_u_in),
                         [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize,
                     )
+                    w_l_out = utils_to_sparse(w_l_out)
                     w_u_out = K.reshape(
                         layer_pos(w_u_in) + layer_neg(w_l_in),
                         [-1] + list(self.model_input_shape) + layer_output_shape_wo_batchsize,
                     )
+                    w_u_out = utils_to_sparse(w_u_out)
                     b_l_out = layer_pos(b_l_in) + layer_neg(b_u_in)
                     b_u_out = layer_pos(b_u_in) + layer_neg(b_l_in)
                     if self.use_bias:
@@ -729,13 +743,11 @@ class DecomonLayer(Wrapper):
             n_out_shape = list(b_l.shape[1:])
             n_out_shape_flat = int(np.prod(n_out_shape))
 
+            w_l = utils_to_dense(w_l)
             w_l_flat_0 = K.reshape(
                 w_l, [-1] + self.output_shape_wo_batch + [n_out_shape_flat]
             )  # (batch, output_shape, n_out_flat)
-            w_u_flat_0 = K.reshape(
-                w_u, [-1] + self.output_shape_wo_batch + [n_out_shape_flat]
-            )  # (batch, output_shape, n_out_flat)
-
+            
             # permute dimension
             N_output_shape = len(self.output_shape_wo_batch)  # number of dimensions without batch size
             output_shape_index = [i + 1 for i in range(N_output_shape)]
@@ -743,31 +755,23 @@ class DecomonLayer(Wrapper):
             w_l_flat = K.transpose(
                 w_l_flat_0, [0, N_output_shape + 1] + output_shape_index
             )  # (batch, n_out_flat, output_shape)
-            w_u_flat = K.transpose(
-                w_u_flat_0, [0, N_output_shape + 1] + output_shape_index
-            )  # (batch, n_out_flat, output_shape)
 
             w_l_flat_ = K.reshape(w_l_flat, [-1] + self.output_shape_wo_batch)  # (batch*n_out_flat, output_shape)
-            w_u_flat_ = K.reshape(w_u_flat, [-1] + self.output_shape_wo_batch)  # (batch*n_out_flat, output_shape)
-
+            
             # apply backward layer
 
             w_l_conv = self.apply_layer_backward_lower(w_l_flat_)  # (batch*n_out_flat, input_shape)
-            w_u_conv = self.apply_layer_backward_upper(w_u_flat_)  # (batch*n_out_flat, input_shape)
 
             # reshape to (batch, n_out_flat, input_shape)
             w_l_conv = K.reshape(w_l_conv, [-1, n_out_shape_flat] + self.input_shape_wo_batch)
-            w_u_conv = K.reshape(w_u_conv, [-1, n_out_shape_flat] + self.input_shape_wo_batch)
 
             # permute dimensions: (batch, input_shape, n_out_flat)
             # (0, 1, 2, 3, 4) -> (0, 2, 3, 4, 1)
             input_shape_index = [0] + [i + 2 for i in range(len(self.input_shape_wo_batch))] + [1]
             w_l_conv = K.transpose(w_l_conv, input_shape_index)
-            w_u_conv = K.transpose(w_u_conv, input_shape_index)
 
             # reshape to (batch, input_shape, n_out)
             w_l_conv = K.reshape(w_l_conv, [-1] + self.input_shape_wo_batch + n_out_shape)
-            w_u_conv = K.reshape(w_u_conv, [-1] + self.input_shape_wo_batch + n_out_shape)
 
             # convert bias to an additive term
             bias = get_bias(self.layer)  # retrieve bias component with shape output_shape
@@ -777,13 +781,47 @@ class DecomonLayer(Wrapper):
             bias_ = K.reshape(bias, [-1] + self.output_shape_wo_batch + [1] * len(n_out_shape))
             # axis_sum = [i + 1 for i in range(len(output_shape))]
             axis_sum = output_shape_index
-            bias_conv_u = K.sum(w_u * bias_, axis_sum) + b_u  # (batch_size, n_out_shape)
             bias_conv_l = K.sum(w_l * bias_, axis_sum) + b_l  # (batch_size, n_out_shape)
 
             if is_output_linear:
-                output = (w_l_conv[0], bias_conv_l[0], w_u_conv[0], bias_conv_u[0])
+                w_l_conv =  utils_to_sparse(w_l_conv[0])
+                bias_conv_l = bias_conv_l[0]
             else:
-                output = (w_l_conv, bias_conv_l, w_u_conv, bias_conv_u)
+                w_l_conv =  utils_to_sparse(w_l_conv)
+
+            w_u = utils_to_dense(w_u)
+            w_u_flat_0 = K.reshape(
+                w_u, [-1] + self.output_shape_wo_batch + [n_out_shape_flat]
+            )  # (batch, output_shape, n_out_flat)
+
+            w_u_flat = K.transpose(
+                w_u_flat_0, [0, N_output_shape + 1] + output_shape_index
+            )  # (batch, n_out_flat, output_shape)
+
+            w_u_flat_ = K.reshape(w_u_flat, [-1] + self.output_shape_wo_batch)  # (batch*n_out_flat, output_shape)
+
+            # apply backward layer
+
+            w_u_conv = self.apply_layer_backward_upper(w_u_flat_)  # (batch*n_out_flat, input_shape)
+
+            # reshape to (batch, n_out_flat, input_shape)
+            w_u_conv = K.reshape(w_u_conv, [-1, n_out_shape_flat] + self.input_shape_wo_batch)
+
+            # permute dimensions: (batch, input_shape, n_out_flat)
+            # (0, 1, 2, 3, 4) -> (0, 2, 3, 4, 1)
+            w_u_conv = K.transpose(w_u_conv, input_shape_index)
+
+            # reshape to (batch, input_shape, n_out)
+            w_u_conv = K.reshape(w_u_conv, [-1] + self.input_shape_wo_batch + n_out_shape)
+
+            bias_conv_u = K.sum(w_u * bias_, axis_sum) + b_u  # (batch_size, n_out_shape)
+
+            if is_output_linear:
+                w_u_conv =  utils_to_sparse(w_u_conv[0])
+                bias_conv_u = bias_conv_u[0]
+            else:
+                w_u_conv =  utils_to_sparse(w_u_conv)
+            output = (w_l_conv, bias_conv_l, w_u_conv, bias_conv_u)
 
             return output
 
@@ -926,6 +964,9 @@ class DecomonLayer(Wrapper):
             - in backward direction: affine_bounds_propagated
 
         """
+        #print("Calling layer:", type(self), "Propagation:", self.propagation)
+        #if hasattr(self, 'weights'):
+        #    print("Layer weights:", [ww.shape for ww in self.weights])
         (
             affine_bounds_to_propagate,
             constant_oracle_bounds,

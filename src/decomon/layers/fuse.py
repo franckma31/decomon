@@ -5,7 +5,7 @@ from typing import Any, Optional
 from keras import ops as K
 from keras.layers import Layer
 
-from decomon.keras_utils import batch_multid_dot
+from decomon.keras_utils import batch_multid_dot, utils_to_dense, utils_to_sparse
 from decomon.layers.inputs_outputs_specs import InputsOutputsSpec
 from decomon.perturbation_domain import get_lower_box, get_upper_box
 from decomon.types import BackendTensor, Tensor
@@ -417,6 +417,8 @@ def _combine_affine_bounds_generic(
     )
 
     z_value = K.cast(0.0, dtype=w_l_2.dtype)
+    w_l_2 = utils_to_dense(w_l_2)
+    w_u_2 = utils_to_dense(w_u_2)
     w_l_2_pos = K.maximum(w_l_2, z_value)
     w_u_2_pos = K.maximum(w_u_2, z_value)
     w_l_2_neg = K.minimum(w_l_2, z_value)
@@ -430,6 +432,9 @@ def _combine_affine_bounds_generic(
     b_u = (
         batch_multid_dot(b_u_1, w_u_2_pos, **kwargs_dot_b) + batch_multid_dot(b_l_1, w_u_2_neg, **kwargs_dot_b) + b_u_2
     )
+
+    w_l = utils_to_sparse(w_l)
+    w_u = utils_to_sparse(w_u)
 
     return w_l, b_l, w_u, b_u
 
@@ -475,13 +480,19 @@ def _combine_affine_bounds_right_from_linear(
     )
 
     z_value = K.cast(0.0, dtype=w_2.dtype)
+    w_2 = utils_to_dense(w_2)
     w_2_pos = K.maximum(w_2, z_value)
     w_2_neg = K.minimum(w_2, z_value)
 
     w_l = batch_multid_dot(w_l_1, w_2_pos, **kwargs_dot_w) + batch_multid_dot(w_u_1, w_2_neg, **kwargs_dot_w)
     w_u = batch_multid_dot(w_u_1, w_2_pos, **kwargs_dot_w) + batch_multid_dot(w_l_1, w_2_neg, **kwargs_dot_w)
-    b_l = batch_multid_dot(b_l_1, w_2_pos, **kwargs_dot_b) + batch_multid_dot(b_u_1, w_2_neg, **kwargs_dot_b) + b_2
-    b_u = batch_multid_dot(b_u_1, w_2_pos, **kwargs_dot_b) + batch_multid_dot(b_l_1, w_2_neg, **kwargs_dot_b) + b_2
+    b_l = batch_multid_dot(b_l_1, w_2_pos, **kwargs_dot_b) + batch_multid_dot(b_u_1, w_2_neg, **kwargs_dot_b)
+    b_l = utils_to_dense(b_l) + b_2 
+    b_u = batch_multid_dot(b_u_1, w_2_pos, **kwargs_dot_b) + batch_multid_dot(b_l_1, w_2_neg, **kwargs_dot_b)
+    b_u = utils_to_dense(b_u) + b_2
+
+    w_l = utils_to_sparse(w_l)
+    w_u = utils_to_sparse(w_u)
 
     return w_l, b_l, w_u, b_u
 
@@ -528,8 +539,10 @@ def _combine_affine_bounds_left_from_linear(
 
     w_l = batch_multid_dot(w_1, w_l_2, **kwargs_dot_w)
     w_u = batch_multid_dot(w_1, w_u_2, **kwargs_dot_w)
-    b_l = batch_multid_dot(b_1, w_l_2, **kwargs_dot_b) + b_l_2
-    b_u = batch_multid_dot(b_1, w_u_2, **kwargs_dot_b) + b_u_2
+    b_l = batch_multid_dot(b_1, w_l_2, **kwargs_dot_b)
+    b_l = utils_to_dense(b_l) + b_l_2
+    b_u = batch_multid_dot(b_1, w_u_2, **kwargs_dot_b) 
+    b_u = utils_to_dense(b_u) + b_u_2
 
     return w_l, b_l, w_u, b_u
 

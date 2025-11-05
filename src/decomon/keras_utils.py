@@ -5,10 +5,61 @@ from keras.layers import Dot, Layer, Reshape
 
 from decomon.types import Tensor
 
+
+import os
+if os.environ["KERAS_BACKEND"] == "torch":
+    import torch
+#import tensorflow as tf
+
 BACKEND_TENSORFLOW = "tensorflow"
 BACKEND_PYTORCH = "torch"
 BACKEND_NUMPY = "numpy"
 BACKEND_JAX = "jax"
+
+
+def utils_to_dense(tensor: Tensor) -> Tensor:
+    """Convert a sparse tensor to a dense one, depending on the backend.
+
+    Args:
+        tensor: input tensor, possibly sparse
+    """
+    if isinstance(tensor, torch.Tensor) and tensor.is_sparse:
+        tensor = tensor.to_dense()
+        #print("tensor densify",tensor.shape,tensor.min().cpu().numpy(),tensor.max().cpu().numpy())
+    return tensor
+
+def utils_to_sparse(tensor: Tensor, min_size: int = 4, verbose: int = 0) -> Tensor:
+    """Convert a dense tensor to a sparse one, depending on the backend.
+
+    Args:
+        tensor: input tensor, possibly dense
+    """
+    
+    if len(tensor.shape) > min_size:
+        if isinstance(tensor, torch.Tensor) and not tensor.is_sparse:
+            #print("tensor sparsify",tensor.shape,tensor.min().cpu().numpy(),tensor.max().cpu().numpy())
+            tensor = tensor.to_sparse()
+            if verbose > 0:
+                print("sparsify tensor", tensor.shape, " sparsity=", 100.0 * (1.0 - tensor._nnz() / tensor.numel()), "%")
+            if tensor._nnz() > tensor.numel()*0.9: #sparsity <10%
+                tensor = tensor.to_dense()
+                if verbose > 0:
+                    print("densify back tensor", tensor.shape)
+
+    return tensor
+
+def utils_tensordot(
+    a: Tensor,
+    b: Tensor,
+    axes: Optional[int | tuple[list[int], list[int]]] = None,
+) -> Tensor:
+    """Wrapper around keras.ops.tensordot to manage backend differences and sparse tensor.
+    """
+    a = utils_to_dense(a)
+    b = utils_to_dense(b)
+    res = K.tensordot(a, b, axes=axes)
+    res = utils_to_sparse(res)
+    return  res
 
 
 def batch_multid_dot(
@@ -87,7 +138,7 @@ def batch_multid_dot(
     else:
         # switch on missing batch axe (e.g. with affine layer representation like Dense's kernel)
         if missing_batchsize_y:
-            return K.tensordot(x, y, axes=nb_merging_axes)
+            return utils_tensordot(x, y, axes=nb_merging_axes)
         elif missing_batchsize_x:
             # axes along which summing
             merging_axes_x = list(range(-nb_merging_axes, 0))
@@ -100,11 +151,15 @@ def batch_multid_dot(
                 + tuple(range(nb_axes_after_merge_from_x))
                 + tuple(range(nb_axes_after_merge_from_x + 1, nb_axes_after_merge))
             )
-            return K.transpose(K.tensordot(x, y, axes=[merging_axes_x, merging_axes_y]), transpose_indices)
+            return K.transpose(utils_tensordot(x, y, axes=[merging_axes_x, merging_axes_y]), transpose_indices)
         else:
             new_x_shape = tuple(x.shape[1:-nb_merging_axes]) + (-1,)
             new_y_shape = (-1,) + tuple(y.shape[nb_merging_axes + 1 :])
-            return Dot(axes=(-1, 1))([Reshape(new_x_shape)(x), Reshape(new_y_shape)(y)])
+            x = utils_to_dense(x)
+            y = utils_to_dense(y)
+            res = Dot(axes=(-1, 1))([Reshape(new_x_shape)(x), Reshape(new_y_shape)(y)])
+            res = utils_to_sparse(res)
+            return res
 
 
 def add_tensors(
@@ -136,6 +191,8 @@ def add_tensors(
 
     """
     # get broadcastable version of the tensors
+    x = utils_to_dense(x)
+    y = utils_to_dense(y)
     x_broadcastable, y_broadcastable = _convert_to_broacastable_tensors(
         x=x, y=y, missing_batchsize=missing_batchsize, diagonal=diagonal
     )

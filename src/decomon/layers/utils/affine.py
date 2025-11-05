@@ -1,10 +1,12 @@
 from typing import Union
 
+import keras
 import keras.ops as K
 import numpy as np
 from keras.layers import Layer
 
 from decomon.types import Tensor
+from decomon.keras_utils import utils_to_sparse
 
 
 def combine_affine(
@@ -55,6 +57,8 @@ def get_affine_representation_wo_bias(layer: Layer, diagonal: bool = False) -> t
         w = K.reshape(K.diag(K.reshape(w, (N, N))), input_shape_wo_batch)
     else:
         w = K.reshape(w, input_shape_wo_batch + output_shape_wo_batch)
+    
+    w = utils_to_sparse(w)
     return w, b
 
 
@@ -96,14 +100,18 @@ def get_affine_representation_with_bias(layer: Layer, diagonal: bool = False) ->
 
     if diagonal:
         w = layer(K.ones([1] + input_shape_wo_batch))[0] - bias
+        w = utils_to_sparse(w)
     else:
+        #torch.cuda.memory._record_memory_history()
         N: int = int(K.prod(input_shape_wo_batch))
         w = K.reshape(K.eye(N), [-1] + input_shape_wo_batch)
         # apply the layer on w
         w = layer(w) - bias[None]  # (N, output_shape_wo_batch)
 
         w = K.reshape(w, input_shape_wo_batch + output_shape_wo_batch)
-
+        w = utils_to_sparse(w)
+        #torch.cuda.memory._dump_snapshot("my_snapshot.pickle")
+        #aaaa
     return w, bias
 
 

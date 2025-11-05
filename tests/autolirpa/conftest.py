@@ -177,6 +177,7 @@ class Helpers:
         coeff = np.reshape(np.clip(np.random.rand(input_dim * N), 0, 1), (N, input_dim))
         sampling = (np_input - eps) * coeff + (1 - coeff) * (np_input + eps)
         pred_sampling = keras_model.predict(sampling)
+        print("type of pred_sampling", type(pred_sampling))
         upper = np.sum(k_uA * sampling[:, :, None], 1) + k_ubias
         lower = np.sum(k_lA * sampling[:, :, None], 1) + k_lbias
 

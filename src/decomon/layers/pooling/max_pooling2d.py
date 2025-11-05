@@ -7,6 +7,7 @@ from jacobinet.layers.pooling.utils_max import get_linear_block_max
 from keras.layers import Layer, MaxPooling2D
 
 from decomon.constants import Propagation
+from decomon.keras_utils import utils_to_dense, utils_to_sparse
 from decomon.layers import DecomonLayer
 from decomon.layers.custom.reduce.utils import (
     get_affine_lower_bound_max_before_reduction,
@@ -198,6 +199,8 @@ class DecomonMaxPooling2D(DecomonLayer):
             # add broadcast dimension for batch
             linear_bounds = tuple(K.expand_dims(e, 0) for e in linear_bounds)
         w_l_out, b_l_out, w_u_out, b_u_out = linear_bounds
+        w_l_out = utils_to_dense(w_l_out)
+        w_u_out = utils_to_dense(w_u_out)
         dim = np.prod([self.layer.pool_size])
         broadcast_shape = [1] + [1] * len(self.model_input_shape) + [1] * len(layer_output_shape_wo_batchsize)
 
@@ -427,17 +430,14 @@ class DecomonMaxPooling2D(DecomonLayer):
         upper_max = self.linear_block(upper)
 
         # update w_u_out and w_l_out to have a broadcast dimension at axis
+        w_u_out = utils_to_dense(w_u_out)
         if self.axis == -1:
             w_u_out_e = K.expand_dims(w_u_out, -2)
-            w_l_out_e = K.expand_dims(w_l_out, -2)
         else:
             w_u_out_e = K.expand_dims(w_u_out, self.axis)
-            w_l_out_e = K.expand_dims(w_l_out, self.axis)
 
         w_u_out_pos_e = K.relu(w_u_out_e)
-        w_l_out_pos_e = K.relu(w_l_out_e)
         w_u_out_neg_e = w_u_out_e - w_u_out_pos_e
-        w_l_out_neg_e = w_l_out_e - w_l_out_pos_e
 
         # reshape lower_max and upper_max and update axis if necessary
         n_out = len(w_u_out_e.shape) - len(lower_max.shape)
@@ -463,8 +463,19 @@ class DecomonMaxPooling2D(DecomonLayer):
 
         w_u = w_u_0 - w_l_1
         b_u = b_u_0 - b_l_1 + b_u_out
-
+        w_u = utils_to_sparse(w_u)
+        
         #### lower bound
+        # update w_u_out and w_l_out to have a broadcast dimension at axis
+        w_l_out = utils_to_dense(w_l_out)
+        if self.axis == -1:
+            w_l_out_e = K.expand_dims(w_l_out, -2)
+        else:
+            w_l_out_e = K.expand_dims(w_l_out, self.axis)
+
+        w_l_out_pos_e = K.relu(w_l_out_e)
+        w_l_out_neg_e = w_l_out_e - w_l_out_pos_e
+
         lower_max_l_0 = lower_max_e * w_l_out_pos_e
         upper_max_l_0 = upper_max_e * w_l_out_pos_e
         w_l_0, b_l_0, _, _ = self.get_affine_bounds_with_linear_block_inputs(
@@ -478,5 +489,6 @@ class DecomonMaxPooling2D(DecomonLayer):
 
         w_l = w_l_0 - w_u_1
         b_l = b_l_0 - b_u_1 + b_l_out
+        w_l = utils_to_sparse(w_l)
 
         return (w_l, b_l, w_u, b_u)
